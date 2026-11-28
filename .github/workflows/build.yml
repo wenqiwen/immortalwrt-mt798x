@@ -1,47 +1,150 @@
-# 重点改动：改用 jsdelivr CDN 拉取config，apt改用国内镜像，不用额外脚本
-name: Build 360T7-108M
-on:
-  workflow_dispatch:
+name: 360T7-hanwckf-mini
 
+on:
+  repository_dispatch:
+  workflow_dispatch:
+    inputs:
+      clean:
+         description: 'clean ccache'
+         default: 'false'
+
+  schedule:
+    - cron: '0 17 * * 1'
+
+env:
+  REPO_URL: https://github.com/hanwckf/immortalwrt-mt798x
+  REPO_BRANCH: openwrt-21.02
+  FEEDS_CONF: feeds.conf.default
+  CONFIG_FILE: ./doc/config/mt7981-ax3000-mtwifi-cfg.config
+  DIY_P1_SH: ./doc/diy/diy-360T7-hanwckf-1.sh
+  DIY_P2_SH: ./doc/diy/diy-360T7-padavanonly-2.sh
+  TZ: Asia/Shanghai
+  
 jobs:
   build:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      
     steps:
-      - uses: actions/checkout@v5
+    - name: Checkout
+      uses: actions/checkout@main
+    
+    - name: Prepare environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+         sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc
+         sudo timedatectl set-timezone "$TZ"
+         sudo mkdir -p /workdir
+         sudo chown $USER:$GROUPS /workdir
 
-      - name: apt + swap
-        run: |
-          sudo sed -i 's/archive.ubuntu.com/mirrors.aliyun.com/g' /etc/apt/sources.list
-          sudo apt update
-          sudo apt install -y build-essential libelf-dev libssl-dev ccache git wget
-          sudo fallocate -l 4G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+    - name: Clone source code
+      working-directory: /workdir
+      run: |
+         df -hT $PWD
+         git clone $REPO_URL -b $REPO_BRANCH openwrt
+         ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+    
+    - name: Cache
+      uses: klever1988/cachewrtbuild@main
+      with:
+         ccache: 'true'
+         mixkey: '360T7-padavanonly'
+         toolchain: 'true'
+         skip: 'true'
+         clean: ${{github.event.inputs.clean}}
+         prefix: ${{ github.workspace }}/openwrt
+           
+    - name: Load custom feeds
+      run: |
+         [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
+         # 删掉ua2f.config导入行
+         chmod +x $DIY_P1_SH
+         cd openwrt
+         $GITHUB_WORKSPACE/$DIY_P1_SH
 
-      - name: Clone hanwckf upstream
-        run: git clone --depth=1 https://github.com/hanwckf/immortalwrt-mt798x openwrt
+    - name: Update feeds
+      run: cd openwrt && ./scripts/feeds update -a
+      
+    - name: Install feeds
+      run: cd openwrt && ./scripts/feeds install -a
 
-      - name: feeds + load 108M config（jsdelivr加速）
-        run: |
-          cd openwrt
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
-          wget -O .config https://cdn.jsdelivr.net/gh/hanwckf/immortalwrt-mt798x@master/defconfig/mt7981-360-t7-108M.config
-          make defconfig
+    - name: Load custom configuration
+      run: |
+         [ -e files ] && mv files openwrt/files
+         [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
+         chmod +x $DIY_P2_SH
+         cd openwrt
+         $GITHUB_WORKSPACE/$DIY_P2_SH
+         # 取消选中 mwan3 ramfree ua2f
+         sed -i '/CONFIG_PACKAGE_luci-app-mwan3/d' .config
+         sed -i '/CONFIG_PACKAGE_luci-app-ramfree/d' .config
+         sed -i '/CONFIG_PACKAGE_luci-app-ua2f/d' .config
+         sed -i '/CONFIG_PACKAGE_ua2f/d' .config
+         make defconfig
+        
+    - name: Download package
+      id: package
+      run: |
+         cd openwrt
+         make defconfig
+         make download -j8
+         find dl -size -1024c -exec ls -l {} \;
+         find dl -size -1024c -exec rm -f {} \;
 
-      - name: compile
-        run: |
-          cd openwrt
-          make -j$(nproc) V=s
+    - name: Compile the firmware
+      id: compile
+      run: |
+         cd openwrt
+         echo -e "$(nproc) thread compile"
+         make -j$(nproc) || make -j1 V=s
+         echo "release_tag=360T7-padavanonly-OpenWrt-mini-$(date +%Y.%m.%d)" >> $GITHUB_ENV
+         echo "release_name=360T7-padavanonly-OpenWrt-mini" >> $GITHUB_ENV
+         echo "status=success" >> $GITHUB_OUTPUT
 
-      - name: collect bin
-        run: |
-          mkdir firmware
-          cp openwrt/bin/targets/mediatek/mt7981/*.bin firmware/
+    - name: Check space usage
+      if: (!cancelled())
+      run: df -hT
 
-      - name: upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: 360T7-108M-bin
-          path: firmware
+    - name: Upload firmware directory
+      uses: actions/upload-artifact@main
+      if: steps.compile.outputs.status == 'success' && !cancelled()
+      with:
+         name: ${{ env.release_tag }}
+         path: openwrt/bin
+
+    - name: Organize files
+      id: organize
+      if: steps.compile.outputs.status == 'success' && !cancelled()
+      run: |
+         tar -cvf openwrt/bin/targets/mediatek/mt7981/packages.tar openwrt/bin/packages
+         cd openwrt/bin/targets/mediatek/mt7981
+         rm -rf packages
+         rm -rf feeds.buildinfo
+         rm -rf sha256sums
+         rm -rf version.buildinfo
+         rm -rf *kernel.bin
+         rm -rf *manifest
+         rm -rf *tar.bz2
+         echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+         echo "status=success" >> $GITHUB_OUTPUT
+        
+    - name: Upload firmware to release
+      uses: softprops/action-gh-release@v2
+      if: steps.organize.outputs.status == 'success' && !cancelled()
+      with:
+         name: ${{ env.release_name }}
+         tag_name: ${{ env.release_tag }}
+         body: |
+             Gateway：192.168.6.1
+             Password：password
+             Application：无额外插件
+         files: ${{ env.FIRMWARE }}/*
+
+    - name: Delete older releases
+      uses: dev-drprasad/delete-older-releases@v0.3.3
+      with:
+        keep_latest: 3
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
