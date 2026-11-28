@@ -1,1 +1,39 @@
+name: Build ImmortalWrt-mt798x
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Init env
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential libncurses-dev gawk flex bison git libssl-dev python3 python3-pip unzip wget curl rsync
+      - name: Clone hanwckf源码
+        run: |
+          git clone https://github.com/hanwckf/immortalwrt-mt798x.git ./openwrt
+          cd openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          cp defconfig/mt7981-ax3000.config .config
+      - name: 精简配置（取消多余组件）
+        run: |
+          cd openwrt
+          sed -i '/CONFIG_PACKAGE_luci-app-adguardhome/d' .config
+          sed -i '/CONFIG_PACKAGE_luci-app-passwall/d' .config
+          sed -i '/CONFIG_PACKAGE_docker/d' .config
+          make defconfig
+      - name: 编译固件
+        run: |
+          cd openwrt
+          make -j$(nproc)
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: openwrt/bin/targets/mediatek/mt7981/*.bin
 
