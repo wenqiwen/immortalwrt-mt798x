@@ -9,31 +9,39 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Init env
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ${{ github.workflow }}-${{ github.ref }}
+      - name: Install deps
         run: |
           sudo apt update
-          sudo apt install -y build-essential libncurses-dev gawk flex bison git libssl-dev python3 python3-pip unzip wget curl rsync
-      - name: Clone hanwckf源码
+          sudo apt install -y build-essential libncurses-dev gawk flex bison git libssl-dev python3 python3-pip unzip wget curl rsync ccache
+          echo "export CCACHE_DIR=~/.ccache" >> ~/.bashrc
+          source ~/.bashrc
+          ccache -M 10G
+      - name: Clone source
         run: |
           git clone https://github.com/hanwckf/immortalwrt-mt798x.git ./openwrt
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           cp defconfig/mt7981-ax3000.config .config
-      - name: 精简配置（取消多余组件）
-        run: |
-          cd openwrt
           sed -i '/CONFIG_PACKAGE_luci-app-adguardhome/d' .config
           sed -i '/CONFIG_PACKAGE_luci-app-passwall/d' .config
           sed -i '/CONFIG_PACKAGE_docker/d' .config
           make defconfig
-      - name: 编译固件
+      - name: Build
         run: |
           cd openwrt
           make -j$(nproc)
-      - name: 上传产物
+      - name: Collect firmware only
+        run: |
+          mkdir -p ./out
+          cp openwrt/bin/targets/mediatek/mt7981/*.bin ./out/
+      - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: firmware
-          path: openwrt/bin/targets/mediatek/mt7981/*.bin
-
+          name: wr30u-firmware
+          path: ./out/*.bin
