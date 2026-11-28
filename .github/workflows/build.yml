@@ -1,4 +1,4 @@
-name: Build 360T7(108M) hanwckf ImmortalWrt
+name: Build 360T7(108M) hanwckf ImmortalWrt 纯净稳定版
 on:
   workflow_dispatch:
 jobs:
@@ -10,29 +10,30 @@ jobs:
         with:
           path: ~/.ccache
           key: ${{ github.workflow }}-${{ github.ref_name }}
-      - name: 安装依赖
+      - name: 安装全套编译依赖
         run: |
           sudo apt update
-          sudo apt install -y build-essential libncurses-dev gawk flex bison git libssl-dev python3 unzip wget curl rsync ccache
+          sudo apt install -y build-essential gcc g++ binutils patch bzip2 flex bison make autoconf gettext texinfo unzip sharutils subversion libncurses5-dev ncurses-term zlib1g-dev gawk rsync ccache
           echo "export CCACHE_DIR=~/.ccache" >> ~/.bashrc
           source ~/.bashrc
           ccache -M 10G
-      - name: 拉取hanwckf源码，加载360T7 108M分区配置
+      - name: 拉取源码（depth=1 加速）
         run: |
-          git clone https://github.com/hanwckf/immortalwrt-mt798x.git openwrt
+          git clone --depth=1 https://github.com/hanwckf/immortalwrt-mt798x.git openwrt
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          cp defconfig/mt7981-360-t7-108M.config .config
+          cp -f defconfig/mt7981-360-t7-108M.config .config
+          # 删除不需要的包
           sed -i '/CONFIG_PACKAGE_luci-app-adguardhome/d' .config
           sed -i '/CONFIG_PACKAGE_luci-app-passwall/d' .config
           sed -i '/CONFIG_PACKAGE_docker/d' .config
           make defconfig
-      - name: 编译固件
+      - name: 编译（限制-j2，防止OOM崩溃）
         run: |
           cd openwrt
-          make -j$(nproc)
-      - name: 仅提取360T7 bin
+          make -j2 V=s
+      - name: 提取固件
         run: |
           mkdir -p ./firmware_out
           find openwrt/bin/targets/mediatek/mt7981 -maxdepth 1 -name "*360-t7*.bin" -exec cp {} ./firmware_out/ \;
@@ -40,5 +41,5 @@ jobs:
       - name: 上传固件
         uses: actions/upload-artifact@v4
         with:
-          name: 360t7-108m-firmware
+          name: 360t7-108m-clean-firmware
           path: ./firmware_out/*.bin
