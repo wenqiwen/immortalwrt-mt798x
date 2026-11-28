@@ -1,4 +1,4 @@
-# .github/workflows/build-360t7-108M-final.yml
+# .github/workflows/build-360t7-108M.yml
 name: Build 360T7 108M hanwckf ccache+release
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
 env:
   SRC: hanwckf/immortalwrt-mt798x
   TARGET: mediatek/mt7981
-  CONFIG_FILE: mt7981-360-t7-108M.config
+  CONFIG: mt7981-360-t7-108M.config
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   TAG: 360T7-108M-${{ github.sha }}
 
@@ -15,39 +15,42 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
-      - name: Install deps
+      - name: Install deps + add swap
         run: |
           sudo apt update
-          sudo apt install -y build-essential libelf-dev libssl-dev ccache
-          bash <(curl -sL https://build-scripts.immortalwrt.eu.org/init_build_environment.sh)
-      - name: Restore ccache
+          sudo apt install -y build-essential ccache libelf-dev libssl-dev curl wget time
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+      - name: ccache cache
         uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ env.CONFIG_FILE }}-${{ github.sha }}
-          restore-keys: ccache-${{ env.CONFIG_FILE }}-
+          key: ccache-${{ env.CONFIG }}-${{ github.sha }}
+          restore-keys: ccache-${{ env.CONFIG }}-
       - name: Clone source
         run: git clone --depth 1 https://github.com/${{ env.SRC }} openwrt
-      - name: Load 108M config
+      - name: Prepare config
         run: |
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          cp -f defconfig/${{ env.CONFIG_FILE }} .config
+          cp defconfig/${{ env.CONFIG }} .config
           make defconfig
-      - name: Compile with verbose
+      - name: Compile
         run: |
           cd openwrt
           export PATH="/usr/lib/ccache:$PATH"
           ccache -z
           make -j$(nproc) V=s
           ccache -s
-      - name: Collect bin only
+      - name: Collect bin
         run: |
           cd openwrt/bin/targets/${{ env.TARGET }}
           mkdir -p out
           find . -name "*.bin" -exec cp {} out/ \;
-      - name: Create Release
+      - name: Upload Release
         uses: softprops/action-gh-release@v2
         with:
           files: openwrt/bin/targets/${{ env.TARGET }}/out/*.bin
