@@ -1,39 +1,30 @@
-name: Build 360T7(108M) hanwckf ImmortalWrt 纯净稳定版
+name: Build 360T7(108M) hanwckf 纯净无缓存版
 on:
   workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - name: 缓存ccache
-        uses: actions/cache@v4
-        with:
-          path: ~/.ccache
-          key: ${{ github.workflow }}-${{ github.ref_name }}
       - name: 安装全套编译依赖
         run: |
           sudo apt update
-          sudo apt install -y build-essential gcc g++ binutils patch bzip2 flex bison make autoconf gettext texinfo unzip sharutils subversion libncurses5-dev ncurses-term zlib1g-dev gawk rsync ccache
-          echo "export CCACHE_DIR=~/.ccache" >> ~/.bashrc
-          source ~/.bashrc
-          ccache -M 10G
-      - name: 拉取源码（depth=1 加速）
+          sudo apt install -y build-essential gcc g++ binutils patch bzip2 flex bison make autoconf gettext texinfo unzip sharutils subversion libncurses5-dev ncurses-term zlib1g-dev gawk rsync ccache curl file
+      - name: 拉取hanwckf源码
         run: |
           git clone --depth=1 https://github.com/hanwckf/immortalwrt-mt798x.git openwrt
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           cp -f defconfig/mt7981-360-t7-108M.config .config
-          # 删除不需要的包
           sed -i '/CONFIG_PACKAGE_luci-app-adguardhome/d' .config
           sed -i '/CONFIG_PACKAGE_luci-app-passwall/d' .config
           sed -i '/CONFIG_PACKAGE_docker/d' .config
           make defconfig
-      - name: 编译（限制-j2，防止OOM崩溃）
+      - name: 编译 -j2 防止OOM
         run: |
           cd openwrt
           make -j2 V=s
-      - name: 提取固件
+      - name: 提取固件bin
         run: |
           mkdir -p ./firmware_out
           find openwrt/bin/targets/mediatek/mt7981 -maxdepth 1 -name "*360-t7*.bin" -exec cp {} ./firmware_out/ \;
