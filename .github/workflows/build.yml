@@ -1,4 +1,4 @@
-# .github/workflows/build-360t7-108M-release.yml
+# .github/workflows/build-360t7-108M-final.yml
 name: Build 360T7 108M hanwckf ccache+release
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
 env:
   SRC: hanwckf/immortalwrt-mt798x
   TARGET: mediatek/mt7981
-  PROFILE: 360-t7-108M
+  CONFIG_FILE: mt7981-360-t7-108M.config
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   TAG: 360T7-108M-${{ github.sha }}
 
@@ -14,34 +14,38 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install deps
-        run: sudo apt update && sudo apt install -y build-essential libelf-dev libssl-dev ccache
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential libelf-dev libssl-dev ccache
+          bash <(curl -sL https://build-scripts.immortalwrt.eu.org/init_build_environment.sh)
       - name: Restore ccache
         uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ env.PROFILE }}-${{ github.sha }}
-          restore-keys: ccache-${{ env.PROFILE }}-
+          key: ccache-${{ env.CONFIG_FILE }}-${{ github.sha }}
+          restore-keys: ccache-${{ env.CONFIG_FILE }}-
       - name: Clone source
         run: git clone --depth 1 https://github.com/${{ env.SRC }} openwrt
-      - name: Gen config
+      - name: Load 108M config
         run: |
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          make ${{ env.TARGET }}/${{ env.PROFILE }}-defconfig
-      - name: Compile
+          cp -f defconfig/${{ env.CONFIG_FILE }} .config
+          make defconfig
+      - name: Compile with verbose
         run: |
           cd openwrt
           export PATH="/usr/lib/ccache:$PATH"
           ccache -z
-          make -j$(nproc)
+          make -j$(nproc) V=s
           ccache -s
-      - name: Collect bin
+      - name: Collect bin only
         run: |
           cd openwrt/bin/targets/${{ env.TARGET }}
-          mkdir out
+          mkdir -p out
           find . -name "*.bin" -exec cp {} out/ \;
       - name: Create Release
         uses: softprops/action-gh-release@v2
