@@ -1,4 +1,4 @@
-name: Build WR30U hanwckf ImmortalWrt
+name: Build 360T7(108M) hanwckf ImmortalWrt
 on:
   workflow_dispatch:
 jobs:
@@ -17,30 +17,28 @@ jobs:
           echo "export CCACHE_DIR=~/.ccache" >> ~/.bashrc
           source ~/.bashrc
           ccache -M 10G
-      - name: 拉取hanwckf源码，独立目录编译
+      - name: 拉取hanwckf源码，加载360T7 108M分区配置
         run: |
           git clone https://github.com/hanwckf/immortalwrt-mt798x.git openwrt
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          cp defconfig/mt7981-ax3000.config .config
-          # 删除多余插件
+          cp defconfig/mt7981-360-t7-108M.config .config
           sed -i '/CONFIG_PACKAGE_luci-app-adguardhome/d' .config
           sed -i '/CONFIG_PACKAGE_luci-app-passwall/d' .config
           sed -i '/CONFIG_PACKAGE_docker/d' .config
           make defconfig
-      - name: 编译
+      - name: 编译固件
         run: |
           cd openwrt
           make -j$(nproc)
-      - name: 单独提取固件bin，只复制目标机型
+      - name: 仅提取360T7 bin
         run: |
           mkdir -p ./firmware_out
-          # 严格只拿WR30U的bin
-          find openwrt/bin/targets/mediatek/mt7981 -maxdepth 1 -name "*wr30u*.bin" -exec cp {} ./firmware_out/ \;
+          find openwrt/bin/targets/mediatek/mt7981 -maxdepth 1 -name "*360-t7*.bin" -exec cp {} ./firmware_out/ \;
           ls -lh ./firmware_out
       - name: 上传固件
         uses: actions/upload-artifact@v4
         with:
-          name: wr30u-firmware
+          name: 360t7-108m-firmware
           path: ./firmware_out/*.bin
