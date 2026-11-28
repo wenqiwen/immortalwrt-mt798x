@@ -1,47 +1,46 @@
-name: Build ImmortalWrt-mt798x
+name: Build WR30U hanwckf ImmortalWrt
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Cache ccache
+      - name: 缓存ccache
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ${{ github.workflow }}-${{ github.ref }}
-      - name: Install deps
+          key: ${{ github.workflow }}-${{ github.ref_name }}
+      - name: 安装依赖
         run: |
           sudo apt update
-          sudo apt install -y build-essential libncurses-dev gawk flex bison git libssl-dev python3 python3-pip unzip wget curl rsync ccache
+          sudo apt install -y build-essential libncurses-dev gawk flex bison git libssl-dev python3 unzip wget curl rsync ccache
           echo "export CCACHE_DIR=~/.ccache" >> ~/.bashrc
           source ~/.bashrc
           ccache -M 10G
-      - name: Clone source
+      - name: 拉取hanwckf源码，独立目录编译
         run: |
-          git clone https://github.com/hanwckf/immortalwrt-mt798x.git ./openwrt
+          git clone https://github.com/hanwckf/immortalwrt-mt798x.git openwrt
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           cp defconfig/mt7981-ax3000.config .config
+          # 删除多余插件
           sed -i '/CONFIG_PACKAGE_luci-app-adguardhome/d' .config
           sed -i '/CONFIG_PACKAGE_luci-app-passwall/d' .config
           sed -i '/CONFIG_PACKAGE_docker/d' .config
           make defconfig
-      - name: Build
+      - name: 编译
         run: |
           cd openwrt
           make -j$(nproc)
-      - name: Collect firmware only
+      - name: 单独提取固件bin，只复制目标机型
         run: |
-          mkdir -p ./out
-          cp openwrt/bin/targets/mediatek/mt7981/*.bin ./out/
-      - name: Upload
+          mkdir -p ./firmware_out
+          # 严格只拿WR30U的bin
+          find openwrt/bin/targets/mediatek/mt7981 -maxdepth 1 -name "*wr30u*.bin" -exec cp {} ./firmware_out/ \;
+          ls -lh ./firmware_out
+      - name: 上传固件
         uses: actions/upload-artifact@v4
         with:
           name: wr30u-firmware
-          path: ./out/*.bin
+          path: ./firmware_out/*.bin
