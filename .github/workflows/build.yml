@@ -1,4 +1,5 @@
-name: Build 360T7 108M hanwckf
+# 重点改动：改用 jsdelivr CDN 拉取config，apt改用国内镜像，不用额外脚本
+name: Build 360T7-108M
 on:
   workflow_dispatch:
 
@@ -8,38 +9,38 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install deps + swap
+      - name: apt + swap
         run: |
-          sudo add-apt-repository universe
+          sudo sed -i 's/archive.ubuntu.com/mirrors.aliyun.com/g' /etc/apt/sources.list
           sudo apt update
-          sudo apt install -y build-essential ccache git wget
+          sudo apt install -y build-essential libelf-dev libssl-dev ccache git wget
           sudo fallocate -l 4G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
 
-      - name: Clone hanwckf source
+      - name: Clone hanwckf upstream
         run: git clone --depth=1 https://github.com/hanwckf/immortalwrt-mt798x openwrt
 
-      - name: Fetch official 108M config from upstream
+      - name: feeds + load 108M config（jsdelivr加速）
         run: |
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          wget -O .config https://raw.githubusercontent.com/hanwckf/immortalwrt-mt798x/master/defconfig/mt7981-360-t7-108M.config
+          wget -O .config https://cdn.jsdelivr.net/gh/hanwckf/immortalwrt-mt798x@master/defconfig/mt7981-360-t7-108M.config
           make defconfig
 
-      - name: Compile
+      - name: compile
         run: |
           cd openwrt
           make -j$(nproc) V=s
 
-      - name: Collect bin
+      - name: collect bin
         run: |
           mkdir firmware
           cp openwrt/bin/targets/mediatek/mt7981/*.bin firmware/
 
-      - name: Upload Artifact
+      - name: upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: 360T7-108M-bin
